@@ -1,0 +1,14 @@
+import * as XLSX from 'xlsx';
+import { report, localDate, localTime, money, hourKey } from './report';
+const methodName={efectivo:'Efectivo',transferencia:'Transferencia',sin_especificar:'Sin especificar'};
+function sheet(rows,widths) { const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=widths.map(w=>({wch:w}));ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:rows[0].length-1}})};for(const key of Object.keys(ws)){if(!key.startsWith('!')&&typeof ws[key].v==='number'&&/^[B-Z]/.test(key)){ws[key].z='#,##0.00';}}return ws; }
+export function exportWorkbook(jornada,productos,movimientos) {
+  const r=report(jornada,productos,movimientos), wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,sheet([['Campo','Valor'],['Jornada',jornada.nombre],['Fecha',jornada.fecha],['Estado',jornada.estado],['Inicio',`${localDate(jornada.inicio)} ${localTime(jornada.inicio)}`],['Finalización',jornada.fin?`${localDate(jornada.fin)} ${localTime(jornada.fin)}`:''],['Ingresos (MXN)',r.ingresos/100],['Unidades',r.unidades],['Costos (MXN)',r.costos===null?'Sin datos suficientes':r.costos/100],['Utilidad (MXN)',r.utilidad===null?'Sin datos suficientes':r.utilidad/100]],[30,45]),'Resumen general');
+  XLSX.utils.book_append_sheet(wb,sheet([['Producto','Unidades','Precios registrados (MXN)','Ingresos (MXN)','Costos (MXN)','Utilidad (MXN)','Existencias restantes'],...r.products.map(p=>[p.nombre,p.unidades,p.precioHistorico.map(x=>(x/100).toFixed(2)).join(', '),p.ingresos/100,p.costoCompleto?p.costos/100:'',p.costoCompleto?(p.ingresos-p.costos)/100:'',p.existencias_iniciales===null?'':p.existencias_iniciales-p.unidades]),['TOTAL',r.unidades,'',r.ingresos/100,r.costos===null?'':r.costos/100,r.utilidad===null?'':r.utilidad/100,'']],[30,14,26,20,18,18,24]),'Productos');
+  XLSX.utils.book_append_sheet(wb,sheet([['Fecha','Hora','Producto','Tipo','Cantidad','Precio unitario (MXN)','Importe (MXN)','Método de pago','ID','Venta corregida'],...movimientos.map(m=>[localDate(m.fecha_hora),localTime(m.fecha_hora),m.nombre_producto,m.tipo,m.tipo==='venta'?m.cantidad:-m.cantidad,m.precio_centavos/100,(m.tipo==='venta'?1:-1)*m.importe_centavos/100,methodName[m.metodo],m.id,m.venta_id||''])],[20,14,30,15,12,24,20,22,40,40]),'Movimientos');
+  XLSX.utils.book_append_sheet(wb,sheet([['Hora local','Ingresos (MXN)','Unidades','Movimientos'],...r.hours.map(h=>[h.hora,h.ingresos/100,h.unidades,h.movimientos])],[25,20,14,16]),'Ventas por hora');
+  XLSX.utils.book_append_sheet(wb,sheet([['Método','Ingresos (MXN)','Unidades'],...Object.entries(r.byMethod).map(([k,v])=>[methodName[k],v.ingresos/100,v.unidades]),['TOTAL',r.ingresos/100,r.unidades]],[24,20,14]),'Métodos de pago');
+  const safe=jornada.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').slice(0,40);
+  XLSX.writeFile(wb,`Venta_Kairos_${safe}_${jornada.fecha.slice(0,10)}.xlsx`);
+}
